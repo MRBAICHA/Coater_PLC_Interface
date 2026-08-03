@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# ไฟล์ backup/zip ซ้ำกับ source ที่ track อยู่แล้ว ไม่ต้องเก็บใน git
+Coater_Python.zip
+
+# เผื่อมีใครสร้าง .env ไว้ทดสอบ local ห้าม commit
+.env
+*.env
+
+# OS / editor
+.DS_Store
+Thumbs.db
+
+# Claude Code local settings (เครื่องใครเครื่องมัน ไม่ share)
+.claude/settings.local.json

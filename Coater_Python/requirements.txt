@@ -1,0 +1,4 @@
+pycomm3
+psycopg2-binary
+fastapi
+uvicorn

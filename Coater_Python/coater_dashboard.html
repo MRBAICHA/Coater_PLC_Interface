@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<title>Coater Line Monitor</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg: #0F1418;
+    --panel: #161D23;
+    --panel-2: #1C242B;
+    --line: #2A343C;
+    --text: #E4EAEE;
+    --muted: #7C8A94;
+    --ok: #3ECF8E;
+    --warn: #E8A93B;
+    --err: #E55B5B;
+    --accent: #4FA8D8;
+    --mono: 'IBM Plex Mono', 'SF Mono', Consolas, monospace;
+    --sans: 'Inter', -apple-system, sans-serif;
+  }
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    margin: 0;
+    padding: 20px;
+    min-height: 100vh;
+  }
+
+  .topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 20px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    margin-bottom: 16px;
+  }
+  .topbar-left { display: flex; align-items: center; gap: 14px; }
+  .topbar h1 { font-size: 16px; font-weight: 600; margin: 0; letter-spacing: 0.2px; }
+  .topbar .sub { color: var(--muted); font-size: 12px; font-family: var(--mono); }
+
+  .conn {
+    display: flex; align-items: center; gap: 7px;
+    font-family: var(--mono); font-size: 12px; color: var(--ok);
+    padding: 5px 10px; background: rgba(62,207,142,0.1);
+    border: 1px solid rgba(62,207,142,0.3); border-radius: 20px;
+  }
+  .dot {
+    width: 7px; height: 7px; border-radius: 50%; background: var(--ok);
+    animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(62,207,142,0.5); }
+    50% { opacity: 0.6; box-shadow: 0 0 0 4px rgba(62,207,142,0); }
+  }
+
+  .topbar-right { display: flex; align-items: center; gap: 18px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .topbar-right b { color: var(--text); font-size: 13px; }
+
+  .ip-picker { display: flex; align-items: center; gap: 6px; }
+  .ip-picker select, .ip-picker input, .ip-picker button {
+    font-family: var(--mono); font-size: 12px;
+    background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px;
+    padding: 5px 8px;
+  }
+  .ip-picker input { width: 170px; }
+  .ip-picker button {
+    cursor: pointer; color: var(--accent); border-color: rgba(79,168,216,0.4);
+  }
+  .ip-picker button:hover { background: rgba(79,168,216,0.12); }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+  }
+  .grid.charts { grid-template-columns: 2fr 1fr; margin-top: 14px; }
+  .grid.sub { grid-template-columns: 1fr 1fr; margin-top: 14px; }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 16px 18px;
+  }
+  .card .label {
+    font-size: 11px; color: var(--muted); text-transform: uppercase;
+    letter-spacing: 0.6px; font-weight: 600; margin-bottom: 8px;
+  }
+  .card .value {
+    font-family: var(--mono); font-size: 26px; font-weight: 600;
+    display: flex; align-items: baseline; gap: 5px;
+  }
+  .card .value .unit { font-size: 13px; color: var(--muted); font-weight: 400; }
+  .card .foot { margin-top: 8px; font-size: 11px; color: var(--muted); font-family: var(--mono); }
+  .badge {
+    display: inline-block; font-size: 10px; font-family: var(--mono);
+    padding: 2px 7px; border-radius: 4px; margin-left: 6px; font-weight: 600;
+  }
+  .badge.run { background: rgba(62,207,142,0.15); color: var(--ok); }
+  .badge.err { background: rgba(229,91,91,0.15); color: var(--err); }
+
+  .panel-title {
+    font-size: 13px; font-weight: 600; margin: 0 0 12px 0;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .panel-title .tag { font-family: var(--mono); font-size: 10px; color: var(--muted); font-weight: 400; }
+
+  .section-head {
+    font-size: 12px; font-weight: 700; color: var(--accent);
+    text-transform: uppercase; letter-spacing: 0.8px;
+    margin: 22px 0 10px 2px;
+  }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th { text-align: left; color: var(--muted); font-weight: 600; font-size: 10px; text-transform: uppercase; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  td { padding: 7px 8px; border-bottom: 1px solid var(--line); font-family: var(--mono); }
+  tr:last-child td { border-bottom: none; }
+  td.tagname { color: var(--muted); font-family: var(--sans); }
+  .st-ok { color: var(--ok); }
+  .st-err { color: var(--err); }
+
+  .chart-wrap { position: relative; height: 210px; }
+
+  .history-controls {
+    display: flex; flex-wrap: wrap; align-items: end; gap: 14px;
+    font-family: var(--mono); font-size: 12px; color: var(--muted);
+  }
+  .history-controls label { display: flex; flex-direction: column; gap: 4px; }
+  .history-controls select, .history-controls input, .history-controls button {
+    font-family: var(--mono); font-size: 12px;
+    background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px;
+    padding: 6px 8px;
+  }
+  .history-controls select#histTag { min-width: 260px; }
+  .history-controls button {
+    cursor: pointer; color: var(--accent); border-color: rgba(79,168,216,0.4);
+    align-self: end;
+  }
+  .history-controls button:hover { background: rgba(79,168,216,0.12); }
+  .history-controls button:disabled { opacity: 0.5; cursor: default; }
+  .hist-status { align-self: end; padding-bottom: 6px; }
+  .hist-status.err { color: var(--err); }
+  .hist-status.ok { color: var(--ok); }
+
+  .hist-table-wrap { max-height: 320px; overflow-y: auto; margin-top: 14px; }
+  .footnote {
+    margin-top: 16px; padding: 12px 16px; background: var(--panel-2);
+    border: 1px dashed var(--line); border-radius: 8px;
+    font-size: 12px; color: var(--muted); line-height: 1.6;
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-left">
+    <h1>Coater Line Monitor</h1>
+    <span class="sub" id="lineSub">PLC — · plc_readings</span>
+  </div>
+  <div class="topbar-right">
+    <div class="ip-picker">
+      <select id="lineSelect"></select>
+    </div>
+    <div class="conn"><span class="dot"></span> CONNECTED</div>
+    <div>BATCH <b id="batchNo">—</b></div>
+    <div>POLL <b id="pollRate">—</b></div>
+    <div id="clock">—</div>
+  </div>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <div class="label">Coater Weight (WT001)</div>
+    <div class="value"><span id="wt001">—</span><span class="unit">kg</span></div>
+    <div class="foot">Setpoint pellets: <span id="setp">—</span> kg</div>
+  </div>
+  <div class="card">
+    <div class="label">Actual Dosed Pellets</div>
+    <div class="value"><span id="dosed">—</span><span class="unit">kg</span></div>
+    <div class="foot">Inflight: <span id="inflight">—</span> kg</div>
+  </div>
+  <div class="card">
+    <div class="label">Pressure (PT1150)</div>
+    <div class="value"><span id="pt1150">—</span><span class="unit">bar</span></div>
+    <div class="foot">System coater sequence: <span id="seq">—</span></div>
+  </div>
+  <div class="card">
+    <div class="label">Batch Counter</div>
+    <div class="value"><span id="batchCounter">—</span><span class="unit">batches</span></div>
+    <div class="foot">Recipe: <span id="recipeName">—</span></div>
+  </div>
+</div>
+
+<div class="section-head">Mass Flow &amp; Temperature — FT1130 / FT1230</div>
+<div class="grid">
+  <div class="card">
+    <div class="label">Mass Flow FT1130</div>
+    <div class="value"><span id="flow1130Num">—</span><span class="unit">kg/h</span></div>
+    <div class="foot">Totalizer: <span id="tot1130">—</span> kg</div>
+  </div>
+  <div class="card">
+    <div class="label">Mass Flow FT1230</div>
+    <div class="value"><span id="flow1230Num">—</span><span class="unit">kg/h</span></div>
+    <div class="foot">Totalizer: <span id="tot1230">—</span> kg</div>
+  </div>
+  <div class="card">
+    <div class="label">Temperature FT1130</div>
+    <div class="value"><span id="temp1130Num">—</span><span class="unit">°C</span></div>
+    <div class="foot">FT1130:I1.Process_variables_Temperature</div>
+  </div>
+  <div class="card">
+    <div class="label">Temperature FT1230</div>
+    <div class="value"><span id="temp1230Num">—</span><span class="unit">°C</span></div>
+    <div class="foot">FT1230:I1.Process_variables_Temperature</div>
+  </div>
+</div>
+
+<div class="grid charts">
+  <div class="card">
+    <div class="panel-title">Mass Flow (kg/h) <span class="tag">FT1130 / FT1230 · last 5 min</span></div>
+    <div class="chart-wrap"><canvas id="flowChart"></canvas></div>
+  </div>
+  <div class="card">
+    <div class="panel-title">Temperature (°C)<span class="tag">last 5 min</span></div>
+    <div class="chart-wrap"><canvas id="tempChart"></canvas></div>
+  </div>
+</div>
+
+<div class="section-head">System 1100 / 1200 / 400</div>
+<div class="grid sub">
+  <div class="card">
+    <div class="panel-title">Motor Frequency (Hz) <span class="tag">EM1x30 Actual</span></div>
+    <div class="chart-wrap"><canvas id="motorChart"></canvas></div>
+  </div>
+  <div class="card">
+    <div class="panel-title">Latest tag values <span class="tag">plc_readings — value_num / value_text</span></div>
+    <table id="tagTable">
+      <thead><tr><th>Tag</th><th>Value</th><th>Status</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+
+  <div class="section-head">ดูข้อมูลย้อนหลัง (Historical Query)</div>
+  <div class="card">
+    <div class="history-controls">
+      <label>Line
+        <select id="histLine"></select>
+      </label>
+      <label>Tag
+        <select id="histTag"></select>
+      </label>
+      <label>จาก
+        <input id="histStart" type="datetime-local" />
+      </label>
+      <label>ถึง
+        <input id="histEnd" type="datetime-local" />
+      </label>
+      <button id="histQueryBtn" type="button">Query</button>
+      <span id="histStatus" class="hist-status"></span>
+    </div>
+    <div class="chart-wrap" style="height:260px; margin-top:14px;"><canvas id="historyChart"></canvas></div>
+    <div class="hist-table-wrap">
+      <table id="historyTable">
+        <thead><tr><th>Timestamp</th><th>Value</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="footnote">
+    หน้านี้ดึงข้อมูลจริงจาก <code>api_server.py</code> ที่ <code>API_BASE</code> (ตอนนี้ตั้งเป็น
+    <code>http://localhost:8000</code>) ทุก 10 วินาที ให้ตรงกับ <code>POLL_INTERVAL_SEC</code>
+    ใน <code>plc_to_postgres.py</code> — ถ้าเรียก API ไม่ได้ (ยังไม่ได้รัน/เชื่อมต่อไม่ได้) แถบสถานะมุมขวาบน
+    จะเปลี่ยนเป็นสีเหลือง "MOCK" และใช้ข้อมูลสุ่มแทนชั่วคราว เพื่อให้หน้ายังใช้งานได้ระหว่างรอ setup
+  </div>
+
+<script>
+// ===================================================================
+// REAL DATA MODE — เรียก API จริง (api_server.py) แทน mock
+// ถ้าเรียกไม่ได้ (API ยังไม่รัน/เชื่อมต่อไม่ได้) จะ fallback ไปใช้ mock
+// แก้ API_URL ให้ตรงกับเครื่องที่รัน api_server.py จริง
+// ===================================================================
+const API_BASE = "http://localhost:8000";
+const REFRESH_MS = 10000; // ให้ตรงกับ POLL_INTERVAL_SEC = 10 วินาทีใน plc_to_postgres.py
+let useMock = false; // จะถูกตั้งเป็น true อัตโนมัติถ้า fetch ครั้งแรกล้มเหลว
+let currentLine = null; // line (L1..L5) ที่กำลังดูอยู่ — ตั้งค่าตอนโหลดรายชื่อ line จาก server
+
+// ===================================================================
+// LINE PICKER — เลือก/สลับ Coater line ที่จะดูได้จากหน้าเว็บโดยไม่ต้องแก้โค้ด
+// ดึงรายชื่อ line ที่มีข้อมูลจริงอยู่ในตาราง plc_readings แล้ว (GET /lines)
+// การเพิ่ม/ลด line ที่จะ "เก็บ log" ควบคุมฝั่ง plc_to_postgres.py (--lines) ไม่ใช่จากหน้านี้
+// ===================================================================
+function fillLineSelect(sel, lines, value) {
+  sel.innerHTML = "";
+  lines.forEach(({ line_name, line_ip }) => {
+    const opt = document.createElement("option");
+    opt.value = line_name;
+    opt.textContent = `${line_name} (${line_ip})`;
+    sel.appendChild(opt);
+  });
+  if (value) sel.value = value;
+}
+
+async function loadLines(selectLine) {
+  try {
+    const res = await fetch(`${API_BASE}/lines`, { cache: "no-store" });
+    if (!res.ok) throw new Error("lines error " + res.status);
+    const lines = await res.json(); // [{line_name, line_ip}, ...]
+    if (lines.length === 0) return;
+
+    const names = lines.map((l) => l.line_name);
+    currentLine = selectLine && names.includes(selectLine) ? selectLine
+      : (currentLine && names.includes(currentLine) ? currentLine : names[0]);
+
+    fillLineSelect(document.getElementById("lineSelect"), lines, currentLine);
+    fillLineSelect(document.getElementById("histLine"), lines, currentLine);
+
+    const ip = lines.find((l) => l.line_name === currentLine)?.line_ip || "";
+    document.getElementById("lineSub").textContent = `${currentLine} · ${ip} · plc_readings`;
+  } catch (e) {
+    // เรียก API ไม่ได้ (ยังไม่ได้รัน) — ปล่อยให้ mock mode ทำงานตามปกติ
+  }
+}
+
+document.getElementById("lineSelect").addEventListener("change", async (e) => {
+  currentLine = e.target.value;
+  const opt = e.target.selectedOptions[0];
+  document.getElementById("lineSub").textContent = `${opt.textContent} · plc_readings`;
+  tick();
+  await loadHistoryTags(currentLine);
+});
+
+const TAG = {
+  wt001: "Status_HMI_system_coater.Weight_WT001",
+  dosed: "HMI_tags_system_coater.Actual_dosed_pellets",
+  inflight: "HMI_tags_system_coater.Inflight_pellets",
+  pressure: "HMI_tags_system_coater.Pressure_PT1150",
+  batchCounter: "HMI_tags_system_coater.BatchCounter",
+  recipeName: "RecipeNameMainActual",
+  flow1130: "FT1130:I1.Process_variables_Mass_Flow",
+  flow1230: "FT1230:I1.Process_variables_Mass_Flow",
+  temp1130: "FT1130:I1.Process_variables_Temperature",
+  temp1230: "FT1230:I1.Process_variables_Temperature",
+  tot1130: "FT1130:I1.Process_variables_Totalizer1",
+  tot1230: "FT1230:I1.Process_variables_Totalizer1",
+  motor1100: "Status_HMI_system_1100.Motor_data_EM1x30.Actual_frequency",
+  motor1200: "Status_HMI_system_1200.Motor_data_EM1x30.Actual_frequency",
+};
+
+async function fetchReal() {
+  if (!currentLine) throw new Error("ยังไม่ได้เลือก line");
+  const res = await fetch(`${API_BASE}/latest?line=${encodeURIComponent(currentLine)}`, { cache: "no-store" });
+  if (!res.ok) throw new Error("API error " + res.status);
+  const data = await res.json();
+
+  const num = (key, fallback) => {
+    const v = data[TAG[key]];
+    return v && v.value_num !== null && v.value_num !== undefined ? v.value_num : fallback;
+  };
+
+  state.wt001 = num("wt001", state.wt001);
+  state.dosed = num("dosed", state.dosed);
+  state.inflight = num("inflight", state.inflight);
+  state.pressure = num("pressure", state.pressure);
+  state.batchCounter = num("batchCounter", state.batchCounter);
+  state.flow1130 = num("flow1130", state.flow1130);
+  state.flow1230 = num("flow1230", state.flow1230);
+  state.temp1130 = num("temp1130", state.temp1130);
+  state.temp1230 = num("temp1230", state.temp1230);
+  state.tot1130 = num("tot1130", state.tot1130);
+  state.tot1230 = num("tot1230", state.tot1230);
+  state.motor1100 = num("motor1100", state.motor1100);
+  state.motor1200 = num("motor1200", state.motor1200);
+
+  const recipeVal = data[TAG.recipeName];
+  document.getElementById("recipeName").textContent =
+    recipeVal && recipeVal.value_text ? recipeVal.value_text : "—";
+
+  return data;
+}
+
+const tagList = [
+  ["Status_HMI_system_coater.Weight_WT001", "kg"],
+  ["HMI_tags_system_coater.Actual_dosed_pellets", "kg"],
+  ["FT1130:I1.Process_variables_Mass_Flow", "kg/h"],
+  ["FT1230:I1.Process_variables_Mass_Flow", "kg/h"],
+  ["FT1130:I1.Process_variables_Temperature", "°C"],
+  ["FT1230:I1.Process_variables_Temperature", "°C"],
+  ["Status_HMI_system_1100.Motor_data_EM1x30.Actual_frequency", "Hz"],
+  ["Status_HMI_system_1200.Motor_data_EM1x30.Actual_frequency", "Hz"],
+  ["HMI_tags_system_coater.Pressure_PT1150", "bar"],
+  ["HMI_tags_system_1100.Show_accept_dosing_error", "bool"],
+  ["HMI_tags_system_1200.Show_accept_dosing_error", "bool"],
+];
+
+let state = {
+  wt001: 812.4, dosed: 640.2, inflight: 12.3, pressure: 2.1,
+  batchCounter: 4821, flow1130: 320, flow1230: 298, temp1130: 61.2, temp1230: 58.7,
+  motor1100: 42.5, motor1200: 39.8,
+  tot1130: 158420, tot1230: 149830,
+};
+
+function jitter(v, amt) { return v + (Math.random() - 0.5) * amt; }
+
+const maxPoints = 30;
+const labels = Array.from({length: maxPoints}, (_, i) => i);
+const flowData1130 = Array(maxPoints).fill(state.flow1130);
+const flowData1230 = Array(maxPoints).fill(state.flow1230);
+const tempData1130 = Array(maxPoints).fill(state.temp1130);
+const tempData1230 = Array(maxPoints).fill(state.temp1230);
+const motorData1100 = Array(maxPoints).fill(state.motor1100);
+const motorData1200 = Array(maxPoints).fill(state.motor1200);
+
+function pushVal(arr, v) { arr.shift(); arr.push(v); }
+
+const chartOpts = (yTitle) => ({
+  responsive: true, maintainAspectRatio: false,
+  animation: { duration: 300 },
+  interaction: { mode: 'nearest', intersect: false },
+  plugins: { legend: { labels: { color: '#7C8A94', font: { size: 10, family: 'Inter' }, boxWidth: 10 } } },
+  scales: {
+    x: { display: false },
+    y: { grid: { color: '#2A343C' }, ticks: { color: '#7C8A94', font: { size: 10, family: 'IBM Plex Mono' } } }
+  },
+  elements: { point: { radius: 0 }, line: { tension: 0.3, borderWidth: 2 } }
+});
+
+const flowChart = new Chart(document.getElementById('flowChart'), {
+  type: 'line',
+  data: { labels, datasets: [
+    { label: 'FT1130', data: flowData1130, borderColor: '#4FA8D8', backgroundColor: 'transparent' },
+    { label: 'FT1230', data: flowData1230, borderColor: '#3ECF8E', backgroundColor: 'transparent' },
+  ]},
+  options: chartOpts()
+});
+
+const tempChart = new Chart(document.getElementById('tempChart'), {
+  type: 'line',
+  data: { labels, datasets: [
+    { label: 'FT1130', data: tempData1130, borderColor: '#E8A93B', backgroundColor: 'transparent' },
+    { label: 'FT1230', data: tempData1230, borderColor: '#E55B5B', backgroundColor: 'transparent' },
+  ]},
+  options: chartOpts()
+});
+
+const motorChart = new Chart(document.getElementById('motorChart'), {
+  type: 'line',
+  data: { labels, datasets: [
+    { label: 'System 1100', data: motorData1100, borderColor: '#4FA8D8', backgroundColor: 'transparent' },
+    { label: 'System 1200', data: motorData1200, borderColor: '#3ECF8E', backgroundColor: 'transparent' },
+  ]},
+  options: chartOpts()
+});
+
+function renderTagTable(liveData) {
+  const tbody = document.querySelector('#tagTable tbody');
+  tbody.innerHTML = '';
+  tagList.forEach(([tag, unit]) => {
+    let val, statusClass = 'st-ok', statusText = 'OK';
+    const live = liveData && liveData[tag];
+
+    if (live) {
+      if (unit === 'bool') {
+        const isErr = live.value_text === 'True' || live.value_text === 'true' || live.value_num === 1;
+        val = isErr ? 'TRUE' : 'FALSE';
+        statusClass = isErr ? 'st-err' : 'st-ok';
+        statusText = isErr ? 'ALARM' : 'OK';
+      } else {
+        const v = live.value_num !== null && live.value_num !== undefined ? live.value_num.toFixed(1) : live.value_text;
+        val = `${v} ${unit}`;
+      }
+    } else if (unit === 'bool') {
+      const isErr = Math.random() < 0.05;
+      val = isErr ? 'TRUE' : 'FALSE';
+      statusClass = isErr ? 'st-err' : 'st-ok';
+      statusText = isErr ? 'ALARM' : 'OK';
+    } else {
+      val = (Math.random() * 100 + 20).toFixed(1) + ' ' + unit;
+    }
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td class="tagname">${tag}</td><td>${val}</td><td class="${statusClass}">${statusText}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+async function tick() {
+  let liveData = null;
+  try {
+    liveData = await fetchReal();
+    useMock = false;
+  } catch (e) {
+    useMock = true;
+  }
+
+  if (useMock) {
+    // ไม่สามารถต่อ API ได้ -> ใช้ mock jitter เหมือนเดิม เพื่อให้หน้ายังขยับได้
+    state.wt001 = jitter(state.wt001, 4);
+    state.dosed = jitter(state.dosed, 2);
+    state.inflight = Math.max(0, jitter(state.inflight, 1.5));
+    state.pressure = jitter(state.pressure, 0.1);
+    state.flow1130 = jitter(state.flow1130, 8);
+    state.flow1230 = jitter(state.flow1230, 8);
+    state.temp1130 = jitter(state.temp1130, 0.4);
+    state.temp1230 = jitter(state.temp1230, 0.4);
+    state.motor1100 = jitter(state.motor1100, 0.6);
+    state.motor1200 = jitter(state.motor1200, 0.6);
+    state.tot1130 += state.flow1130 / 3600;
+    state.tot1230 += state.flow1230 / 3600;
+    if (Math.random() < 0.02) state.batchCounter += 1;
+    document.getElementById('recipeName').textContent = 'RECIPE_PELLET_A12 (mock)';
+  }
+
+  // อัปเดตสัญญาณ connection ให้ตรงกับสถานะจริง
+  const connEl = document.querySelector('.conn');
+  if (useMock) {
+    connEl.style.color = '#E8A93B';
+    connEl.style.background = 'rgba(232,169,59,0.1)';
+    connEl.style.borderColor = 'rgba(232,169,59,0.3)';
+    connEl.innerHTML = '<span class="dot" style="background:#E8A93B"></span> MOCK (API ไม่เชื่อมต่อ)';
+  } else {
+    connEl.style.color = '#3ECF8E';
+    connEl.style.background = 'rgba(62,207,142,0.1)';
+    connEl.style.borderColor = 'rgba(62,207,142,0.3)';
+    connEl.innerHTML = '<span class="dot"></span> CONNECTED (live)';
+  }
+
+  document.getElementById('wt001').textContent = state.wt001.toFixed(1);
+  document.getElementById('setp').textContent = (state.wt001 + 5).toFixed(1);
+  document.getElementById('dosed').textContent = state.dosed.toFixed(1);
+  document.getElementById('inflight').textContent = state.inflight.toFixed(1);
+  document.getElementById('pt1150').textContent = state.pressure.toFixed(2);
+  document.getElementById('seq').textContent = 'RUNNING';
+  document.getElementById('batchCounter').textContent = state.batchCounter;
+  document.getElementById('batchNo').textContent = '#' + state.batchCounter;
+  document.getElementById('clock').textContent = new Date().toLocaleTimeString('th-TH');
+
+  // totalizer เพิ่มขึ้นเรื่อยๆ ตาม flow (kg/h -> kg ต่อวินาที)
+  state.tot1130 += state.flow1130 / 3600;
+  state.tot1230 += state.flow1230 / 3600;
+
+  document.getElementById('flow1130Num').textContent = state.flow1130.toFixed(1);
+  document.getElementById('flow1230Num').textContent = state.flow1230.toFixed(1);
+  document.getElementById('temp1130Num').textContent = state.temp1130.toFixed(1);
+  document.getElementById('temp1230Num').textContent = state.temp1230.toFixed(1);
+  document.getElementById('tot1130').textContent = state.tot1130.toFixed(0);
+  document.getElementById('tot1230').textContent = state.tot1230.toFixed(0);
+
+  pushVal(flowData1130, state.flow1130);
+  pushVal(flowData1230, state.flow1230);
+  pushVal(tempData1130, state.temp1130);
+  pushVal(tempData1230, state.temp1230);
+  pushVal(motorData1100, state.motor1100);
+  pushVal(motorData1200, state.motor1200);
+  flowChart.update('none');
+  tempChart.update('none');
+  motorChart.update('none');
+
+  renderTagTable(liveData);
+}
+
+document.getElementById('pollRate').textContent = (REFRESH_MS / 1000).toFixed(1) + 's';
+loadLines().then(() => { tick(); loadHistoryTags(currentLine); });
+setInterval(tick, REFRESH_MS);
+
+// ===================================================================
+// HISTORY EXPLORER — เลือก line + tag + ช่วงเวลา แล้วดึงย้อนหลังจริงจาก DB
+// ใช้ /tags (รายชื่อ tag ของ line นั้น) และ /history?...&start=...&end=...
+// ===================================================================
+const historyChart = new Chart(document.getElementById('historyChart'), {
+  type: 'line',
+  data: { labels: [], datasets: [{ label: '', data: [], borderColor: '#4FA8D8', backgroundColor: 'transparent' }] },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    animation: false,
+    interaction: { mode: 'nearest', intersect: false },
+    plugins: { legend: { display: false } },
+    scales: {
+      x: { ticks: { color: '#7C8A94', font: { size: 10, family: 'IBM Plex Mono' }, maxRotation: 0, autoSkip: true } },
+      y: { grid: { color: '#2A343C' }, ticks: { color: '#7C8A94', font: { size: 10, family: 'IBM Plex Mono' } } }
+    },
+    elements: { point: { radius: 0 }, line: { tension: 0.2, borderWidth: 2 } }
+  }
+});
+
+async function loadHistoryTags(line) {
+  const sel = document.getElementById('histTag');
+  const prev = sel.value;
+  try {
+    const res = await fetch(`${API_BASE}/tags?line=${encodeURIComponent(line)}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error('tags error ' + res.status);
+    const tagNames = await res.json();
+    sel.innerHTML = '';
+    tagNames.forEach((t) => {
+      const opt = document.createElement('option');
+      opt.value = t;
+      opt.textContent = t;
+      sel.appendChild(opt);
+    });
+    if (tagNames.includes(prev)) sel.value = prev;
+  } catch (e) {
+    // เรียก /tags ไม่ได้ — ปล่อยให้ dropdown ว่างไว้ ผู้ใช้กด Query จะเห็น error เอง
+  }
+}
+
+document.getElementById('histLine').addEventListener('change', (e) => {
+  loadHistoryTags(e.target.value);
+});
+
+function setHistStatus(text, kind) {
+  const el = document.getElementById('histStatus');
+  el.textContent = text;
+  el.className = 'hist-status' + (kind ? ' ' + kind : '');
+}
+
+async function runHistoryQuery() {
+  const line = document.getElementById('histLine').value;
+  const tag = document.getElementById('histTag').value;
+  const startVal = document.getElementById('histStart').value; // datetime-local: "2026-08-03T08:00"
+  const endVal = document.getElementById('histEnd').value;
+  if (!tag) { setHistStatus('เลือก tag ก่อน', 'err'); return; }
+
+  const btn = document.getElementById('histQueryBtn');
+  btn.disabled = true;
+  setHistStatus('กำลังโหลด...');
+
+  try {
+    const params = new URLSearchParams({ tag });
+    if (line) params.set('line', line);
+    if (startVal) params.set('start', startVal);
+    if (endVal) params.set('end', endVal);
+    if (!startVal && !endVal) params.set('limit', '200'); // ไม่เลือกช่วงเวลา -> เอาล่าสุด 200 แถวพอ
+
+    const res = await fetch(`${API_BASE}/history?${params.toString()}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error('API error ' + res.status);
+    const rows = await res.json();
+
+    historyChart.data.labels = rows.map((r) => new Date(r.ts).toLocaleString('th-TH'));
+    historyChart.data.datasets[0].label = tag;
+    historyChart.data.datasets[0].data = rows.map((r) => r.value_num);
+    historyChart.update();
+
+    const tbody = document.querySelector('#historyTable tbody');
+    tbody.innerHTML = '';
+    // โชว์ในตารางแค่ล่าสุด 500 แถว (ใหม่ -> เก่า) กันหน้าเว็บหนักถ้า query มาหลายพันแถว
+    rows.slice(-500).reverse().forEach((r) => {
+      const tr = document.createElement('tr');
+      const val = r.value_num !== null && r.value_num !== undefined ? r.value_num : r.value_text;
+      tr.innerHTML = `<td>${new Date(r.ts).toLocaleString('th-TH')}</td><td>${val}</td>`;
+      tbody.appendChild(tr);
+    });
+
+    setHistStatus(`พบ ${rows.length} แถว`, 'ok');
+  } catch (e) {
+    setHistStatus('ดึงข้อมูลไม่ได้ — เช็คว่า api_server.py กำลังรันอยู่', 'err');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+document.getElementById('histQueryBtn').addEventListener('click', runHistoryQuery);
+</script>
+
+</body>
+</html>
