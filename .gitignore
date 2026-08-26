@@ -12,6 +12,9 @@ Coater_Python.zip
 .env
 *.env
 
+# PM2 process config — มี COATER_PG_PASSWORD จริงฝังอยู่ ห้าม commit เด็ดขาด
+ecosystem.config.js
+
 # OS / editor
 .DS_Store
 Thumbs.db
