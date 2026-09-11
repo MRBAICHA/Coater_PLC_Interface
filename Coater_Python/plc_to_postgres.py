@@ -280,6 +280,17 @@ def line_worker(line_name, line_ip, poll_interval, controller: PauseController):
 
                     log.info("[%s] เชื่อมต่อ PLC สำเร็จ: %s", line_name, plc.info.get("product_name", "unknown"))
 
+                    # นับ error ติดกัน — พบจริง 2026-08-26 ว่า Line 3 ค้าง error "failed to
+                    # send message" ทุก 10 วิ นานถึง 15 ชม. โดยไม่มีวันหลุดออกจาก loop นี้เอง
+                    # เพราะ except ด้านล่าง (เดิม) กลืน exception ทุกชนิดแล้ววนอ่านต่อด้วย
+                    # `plc` connection object ตัวเดิมที่พังไปแล้วซ้ำๆ ไม่เคยลอง reconnect ใหม่เลย
+                    # (การ reconnect จริงอยู่ที่ `with LogixDriver(...)` ของ outer loop ซึ่งไม่เคย
+                    # ถูกเรียกซ้ำเพราะ exception ไม่เคยหลุดออกไปถึงมัน) — แก้โดยนับ error ติดกัน
+                    # แล้ว break ออกจาก inner loop เมื่อเกิน threshold เพื่อบังคับให้ `with` block
+                    # ปิด connection เดิมทิ้งและ reconnect ใหม่จริง ๆ ผ่าน outer loop
+                    consecutive_failures = 0
+                    max_consecutive_failures = 3  # ~30 วิที่ poll ทุก 10 วิ ก่อนยอมทิ้ง connection
+
                     while not controller.is_stopped():
                         loop_start = time.time()
 
@@ -294,10 +305,33 @@ def line_worker(line_name, line_ip, poll_interval, controller: PauseController):
                             rows = to_rows(results, ts, line_name, line_ip)
                             insert_readings(pg_conn, rows)
                             log.info("[%s] บันทึกข้อมูลสำเร็จ %d tag", line_name, len(rows))
+                            consecutive_failures = 0
                         except Exception as e:
-                            # ไม่ให้ error ครั้งเดียวทำให้ loop ตายทั้งหมด
-                            log.error("[%s] เกิดข้อผิดพลาดระหว่าง read/insert: %s", line_name, e)
-                            pg_conn.rollback()
+                            consecutive_failures += 1
+                            # ไม่ให้ error ครั้งเดียวทำให้ loop ตายทั้งหมด — แต่ถ้าติดกันหลายครั้ง
+                            # แปลว่า connection เดิมพังจริง ไม่ใช่ error ชั่วคราวจุดเดียว
+                            log.error("[%s] เกิดข้อผิดพลาดระหว่าง read/insert (%d/%d ติดกัน): %s",
+                                      line_name, consecutive_failures, max_consecutive_failures, e)
+                            try:
+                                pg_conn.rollback()
+                            except Exception:
+                                # rollback() เองก็พัง แปลว่า pg_conn ตายจริง (เช่น Postgres ปิด
+                                # connection ทิ้งตอนดิสก์เต็ม 2026-08-28 09:29) — เดิม code จุดนี้
+                                # ไม่เคยเปิด connection ใหม่เลย มีแต่ logic reconnect ฝั่ง PLC
+                                # เท่านั้น ทำให้ทุก insert หลังจากนี้พังตลอดไปแม้ PLC จะเชื่อมต่อ
+                                # สำเร็จก็ตาม จนกว่าจะมีคน restart process เอง (เกิดขึ้นจริงกับ
+                                # coater-plc-logger วันนั้น) — เปิด connection ใหม่ทดแทนตรงนี้แทน
+                                log.error("[%s] PostgreSQL connection ใช้งานไม่ได้แล้ว — เปิด connection ใหม่", line_name)
+                                try:
+                                    pg_conn.close()
+                                except Exception:
+                                    pass
+                                pg_conn = get_pg_connection()
+                            if consecutive_failures >= max_consecutive_failures:
+                                log.error("[%s] ล้มเหลวติดกัน %d ครั้ง — ทิ้ง connection เดิมแล้วเชื่อมต่อใหม่",
+                                          line_name, consecutive_failures)
+                                time.sleep(2)  # กันไม่ให้ยิง reconnect รัวเกินไปถ้าปลายทางดับจริง
+                                break  # หลุดออกจาก `with LogixDriver` -> outer loop เปิด connection ใหม่
 
                         elapsed = time.time() - loop_start
                         time.sleep(max(0, poll_interval - elapsed))

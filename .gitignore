@@ -15,6 +15,10 @@ Coater_Python.zip
 # PM2 process config — มี COATER_PG_PASSWORD จริงฝังอยู่ ห้าม commit เด็ดขาด
 ecosystem.config.js
 
+# PM2 log output — grows unbounded (hundreds of MB), never source
+logs/
+*.log
+
 # OS / editor
 .DS_Store
 Thumbs.db
