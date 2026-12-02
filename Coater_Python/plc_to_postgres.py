@@ -89,6 +89,17 @@ TAGS = [
     "HMI_tags_system_1100.Dosing_error_acknowledge",
     "HMI_tags_system_1200.Show_accept_dosing_error",
     "HMI_tags_system_1200.Dosing_error_acknowledge",
+    # มอเตอร์เดิน/หยุดจริง (2026-11-27, user: "ตรวจสอบกับ PLC Coater ด้วยว่ามี tag การ run motor ไหม")
+    # EM001 = มอเตอร์หลักของ coater (อินเวอร์เตอร์ EM001:I) — ใช้ตัดสินสถานะเดิน/หยุดใน MES
+    # (Production_running ใช้ไม่ได้ — L2 ค้าง True ทั้งที่มอเตอร์หยุด)
+    "Coater_actuators.EM001.Motor_is_running",
+    "EM001:I.OutputFrequency",
+    "EM001:I.OutputCurrent",
+    "Coater_actuators.EM020.Motor_is_running",
+    "Coater_actuators.EM021.Motor_is_running",
+    "Coater_actuators.EM023.Motor_is_running",
+    "Coater_actuators.EM027.Motor_is_running",
+    "Communication_recipe_control_program.Production_running",
 ]
 
 logging.basicConfig(
@@ -266,9 +277,13 @@ class PauseController:
 # WORKER — อ่าน + บันทึก 1 line ต่อ 1 เธรด (แต่ละ line มี PG connection เป็นของตัวเอง)
 # ============================================================
 
+OK_LOG_EVERY_SEC = 300
+
+
 def line_worker(line_name, line_ip, poll_interval, controller: PauseController):
     log.info("[%s] เชื่อมต่อ PLC ที่ %s ...", line_name, line_ip)
     pg_conn = get_pg_connection()
+    last_ok_log = 0.0
     try:
         while not controller.is_stopped():
             try:
@@ -304,7 +319,11 @@ def line_worker(line_name, line_ip, poll_interval, controller: PauseController):
                             results = read_all_tags(plc, TAGS)
                             rows = to_rows(results, ts, line_name, line_ip)
                             insert_readings(pg_conn, rows)
-                            log.info("[%s] บันทึกข้อมูลสำเร็จ %d tag", line_name, len(rows))
+                            # log สำเร็จแค่ทุก 5 นาที/line — เดิม log ทุกรอบ (ทุก ~2-10 วิ × 5 line) ทำให้
+                            # pm2-service-out.log โตถึง 1.25 GB (2026-11-27)
+                            if time.time() - last_ok_log >= OK_LOG_EVERY_SEC:
+                                log.info("[%s] บันทึกข้อมูลสำเร็จ %d tag", line_name, len(rows))
+                                last_ok_log = time.time()
                             consecutive_failures = 0
                         except Exception as e:
                             consecutive_failures += 1
